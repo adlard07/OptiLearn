@@ -12,7 +12,7 @@ known-first-party = ["optilearn"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q -m 'not integration'"
 markers = [
-    "integration: requires live API keys and network access (skipped by default)",
+    "integration: loads OCR models or calls live APIs; run with `pytest -m integration`",
 ]

@@ -50,9 +50,11 @@ def main() -> int:
             print(f"FAILED {path.name}: {exc}", file=sys.stderr)
             failures += 1
         else:
+            note = f" [{result.kind} PDF"
+            note += f", OCR on {result.ocr_pages} page(s)]" if result.ocr_pages else "]"
             print(
                 f"OK {result.source}: {result.pages} pages, "
-                f"{result.chunks} chunks ({result.doc_id[:12]})"
+                f"{result.chunks} chunks{note} ({result.doc_id[:12]})"
             )
 
     return 1 if failures else 0

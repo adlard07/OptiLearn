@@ -51,7 +51,10 @@ def _ingest_uploads(
                 st.write(f"Failed: {upload.name}")
             else:
                 results.append(result)
-                st.write(f"Indexed {result.chunks} chunks from {result.pages} pages")
+                detail = f"Indexed {result.chunks} chunks from {result.pages} pages"
+                if result.ocr_pages:
+                    detail += f" - OCR used on {result.ocr_pages} scanned page(s)"
+                st.write(detail)
 
         status.update(
             label="Indexing finished" if not failures else "Indexing finished with errors",
@@ -64,6 +67,8 @@ def _ingest_uploads(
                 "source": result.source,
                 "pages": result.pages,
                 "chunks": result.chunks,
+                "kind": result.kind,
+                "ocr_pages": result.ocr_pages,
             }
         )
 
@@ -109,9 +114,10 @@ def _sidebar(
         if st.session_state.ingested:
             st.subheader("Indexed this session")
             for item in st.session_state.ingested:
+                method = "OCR" if item.get("ocr_pages") else "text"
                 st.markdown(
                     f"- `{item['source']}` - {item['pages']} pages, "
-                    f"{item['chunks']} chunks"
+                    f"{item['chunks']} chunks ({method})"
                 )
 
         st.divider()

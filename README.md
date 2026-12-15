@@ -4,8 +4,10 @@ A retrieval-augmented study assistant. Upload course PDFs, ask questions, and ge
 answers grounded in the material with page-level citations.
 
 ```
-[PDF Upload] -> [Parse & Chunk] -> [Embed] -> [Vector Store]        (Pinecone)
-                                                    |
+[PDF Upload] -> [Text layer?] --no--> [RapidOCR] --+
+                     |yes                          |
+                     +----------------------------> [Chunk] -> [Embed] -> [Vector Store]
+                                                                                |
 [Student Question] -> [Embed Query] -> [Retrieve Top Chunks] -> [LLM + Context] -> [Answer + Citation]
 ```
 
@@ -18,7 +20,8 @@ answers grounded in the material with page-level citations.
 | Embeddings | Google AI Studio - `models/gemini-embedding-001` |
 | Chat | Groq - `openai/gpt-oss-120b` (free tier) |
 | Vector store | Pinecone serverless |
-| PDF parsing | `pypdf` |
+| PDF parsing | `pypdf` text layer |
+| OCR | RapidOCR (ONNX) for scanned/image pages |
 | Config | `pydantic-settings` + `.env` |
 
 Embeddings and generation are deliberately split: Groq serves fast, free chat
@@ -80,7 +83,9 @@ Files added via the Streamlit uploader are also saved to `data/raw/`.
 │   ├── embeddings.py           # Gemini doc/query embedding pair
 │   ├── vectorstore.py          # Pinecone index lifecycle + store factory
 │   ├── ingest/
-│   │   ├── loader.py           # PDF -> pages with metadata
+│   │   ├── loader.py           # PDF -> pages, routes image pages to OCR
+│   │   ├── detect.py           # text-vs-image page classification
+│   │   ├── ocr.py              # RapidOCR + PDFium rasterisation
 │   │   ├── splitter.py         # recursive chunking
 │   │   └── pipeline.py         # parse -> chunk -> embed -> upsert
 │   ├── rag/
@@ -93,9 +98,16 @@ Files added via the Streamlit uploader are also saved to `data/raw/`.
 
 ## How it works
 
-**Ingestion.** Each PDF is parsed page by page. Pages are split with
-`RecursiveCharacterTextSplitter` (default 1000 characters, 150 overlap) using
-separators tuned for prose. Every chunk carries flat metadata:
+**Ingestion.** Each PDF is parsed page by page with `pypdf`. Every page is then
+classified: if it yields fewer than `OCR_MIN_TEXT_CHARS` non-whitespace
+characters, it is treated as an image (a scanned slide or photo) and that page
+alone is rasterised with PDFium at `OCR_DPI` and passed through RapidOCR. The
+decision is per page, so a handout that mixes typed notes with photographed
+slides is handled in one pass without OCRing text that is already there.
+
+Pages are split with `RecursiveCharacterTextSplitter` (default 1000 characters,
+150 overlap) using separators tuned for prose. Every chunk carries flat
+metadata:
 
 | Field | Purpose |
 |---|---|
@@ -103,6 +115,8 @@ separators tuned for prose. Every chunk carries flat metadata:
 | `source` | Original filename |
 | `page` | One-based page number (`0` when unknown) |
 | `chunk_index` | Position within the document |
+| `doc_kind` | `text`, `image`, or `mixed` for the whole file |
+| `extraction` | How the page's text was obtained: `text`, `ocr`, or `empty` |
 
 Chunks are upserted in batches of 100 under deterministic IDs
 (`<doc_id>-00000`). Re-indexing a changed file first deletes all chunks with the
@@ -136,6 +150,9 @@ All settings live in `.env` and are read by `optilearn/config.py`.
 | `PINECONE_METRIC` | `cosine` | Must match how the index was created |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `150` | Characters |
 | `TOP_K` | `4` | Retrieved chunks per question |
+| `OCR_ENABLED` | `true` | OCR image-only pages |
+| `OCR_MIN_TEXT_CHARS` | `40` | Pages below this many characters are treated as images |
+| `OCR_DPI` | `200` | Rasterisation resolution; higher is more accurate but slower |
 
 ## Pinecone notes
 
@@ -156,12 +173,26 @@ All settings live in `.env` and are read by `optilearn/config.py`.
 
 ```bash
 ruff check .          # lint
-pytest                # unit tests, no network or API keys required
+pytest                # 30 unit tests, no network or API keys required
+pytest -m integration # real RapidOCR pass over a generated scanned page
 ```
 
-Tests cover chunking, citation formatting, PDF metadata, config parsing, and a
-Streamlit smoke test of the missing-keys screen. Anything calling Gemini, Groq,
-or Pinecone is intentionally left out of the default suite.
+Tests cover chunking, citation formatting, PDF metadata, page classification,
+OCR routing, config parsing, and a Streamlit smoke test of the missing-keys
+screen. Anything calling Gemini, Groq, or Pinecone is intentionally left out of
+the default suite. OCR models ship inside the `rapidocr` wheel, so the
+integration test needs no model download.
+
+## OCR notes
+
+- RapidOCR bundles its ONNX models; there is no Tesseract or other system
+  package to install.
+- The engine loads once per process (~2 s) and then runs roughly 1-2 s per page
+  at 200 DPI on CPU. Expect the first scanned upload to feel slower.
+- OCR text is inserted into the normal chunk/embed pipeline, so citations and
+  retrieval behave exactly like text PDFs.
+- Very low-quality scans may yield little text. Raising `OCR_DPI` to 300 helps
+  at the cost of speed.
 
 ## Troubleshooting
 
@@ -169,7 +200,8 @@ or Pinecone is intentionally left out of the default suite.
 |---|---|
 | "Add your API keys to `.env`" | Fill in the three keys, restart Streamlit |
 | `IndexDimensionMismatch` | Change `PINECONE_INDEX_NAME` or delete the index |
-| "No extractable text" | Scanned PDF - run OCR first |
+| "No extractable text" | OCR found nothing - raise `OCR_DPI`, or check `OCR_ENABLED` |
+| OCR is slow | Lower `OCR_DPI` (150) or set `OCR_ENABLED=false` for text-only PDFs |
 | Empty answers | Index a PDF first; the UI says so when the namespace is empty |
 | Groq rate limit | Wait, or switch `LLM_MODEL` to `llama-3.1-8b-instant` |
 

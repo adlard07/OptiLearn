@@ -26,6 +26,8 @@ class IngestResult:
     doc_id: str
     pages: int
     chunks: int
+    kind: str = "text"
+    ocr_pages: int = 0
 
 
 def ingest_pdf(
@@ -60,4 +62,6 @@ def ingest_pdf(
         doc_id=doc_id,
         pages=len(pages),
         chunks=len(chunks),
+        kind=str(metadata.get("doc_kind", "text")),
+        ocr_pages=sum(1 for page in pages if page.metadata.get("extraction") == "ocr"),
     )

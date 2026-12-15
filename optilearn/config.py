@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     chunk_overlap: int = 150
     top_k: int = 4
 
+    # OCR for scanned pages
+    ocr_enabled: bool = True
+    ocr_min_text_chars: int = 40
+    ocr_dpi: int = 200
+
     @field_validator("pinecone_dimension", mode="before")
     @classmethod
     def _blank_dimension_is_none(cls, value: object) -> object:

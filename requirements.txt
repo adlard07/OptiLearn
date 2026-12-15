@@ -14,8 +14,11 @@ langchain-pinecone>=0.2.13,<1
 # Pinecone (capped by langchain-pinecone 0.2.x)
 pinecone>=7,<8
 
-# PDF parsing
+# PDF parsing + OCR
 pypdf>=7,<8
+rapidocr>=3.10,<4
+onnxruntime>=1.20,<2
+pypdfium2>=5,<6
 
 # UI
 streamlit>=1.68,<2
