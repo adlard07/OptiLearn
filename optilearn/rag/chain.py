@@ -12,7 +12,7 @@ from langchain_pinecone import PineconeVectorStore
 
 from ..config import Settings, get_settings
 from ..embeddings import get_embeddings
-from ..vectorstore import get_vector_store
+from ..vectorstore import get_vector_store, is_missing_namespace_error
 from .context import Citation, build_citations, format_context
 from .prompts import QA_PROMPT
 
@@ -78,9 +78,15 @@ def answer_question(
         embeddings = get_embeddings(settings)
         store = get_vector_store(settings, embeddings)
 
-    documents: list[Document] = store.similarity_search(
-        question, k=top_k or settings.top_k
-    )
+    try:
+        documents: list[Document] = store.similarity_search(
+            question, k=top_k or settings.top_k
+        )
+    except Exception as exc:  # noqa: BLE001 - an empty namespace is not an error
+        if not is_missing_namespace_error(exc):
+            raise
+        documents = []
+
     if not documents:
         return Answer(text=NO_CONTEXT_MESSAGE, citations=[], question=question)
 

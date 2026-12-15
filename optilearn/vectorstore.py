@@ -9,6 +9,7 @@ from typing import Any
 from langchain_core.embeddings import Embeddings
 from langchain_pinecone import PineconeVectorStore
 from pinecone import Pinecone, ServerlessSpec
+from pinecone.exceptions import PineconeApiException
 
 from .config import Settings
 
@@ -110,3 +111,38 @@ def get_vector_store(settings: Settings, embeddings: Embeddings) -> PineconeVect
         embedding=embeddings,
         namespace=settings.pinecone_namespace,
     )
+
+
+def is_missing_namespace_error(exc: BaseException) -> bool:
+    """Pinecone 404s when deleting from a namespace that has never been written.
+
+    Namespaces are created lazily on first upsert, so a pre-ingest cleanup can
+    legitimately find no namespace. Any other 404 (e.g. a missing index) must
+    still surface.
+    """
+    if not isinstance(exc, PineconeApiException):
+        return False
+    if getattr(exc, "status", None) != 404:
+        return False
+    message = f"{getattr(exc, 'body', '') or ''}\n{exc}".lower()
+    return "namespace not found" in message
+
+
+def delete_document_chunks(store: PineconeVectorStore, doc_id: str) -> None:
+    """Remove a previous revision's chunks, tolerating an empty namespace."""
+    try:
+        store.delete(filter={"doc_id": doc_id})
+    except Exception as exc:  # noqa: BLE001 - only the 404 case is swallowed
+        if not is_missing_namespace_error(exc):
+            raise
+        logger.debug("Namespace does not exist yet; no old chunks for %s", doc_id)
+
+
+def clear_namespace(store: PineconeVectorStore) -> None:
+    """Delete every record in the store's namespace."""
+    try:
+        store.delete(delete_all=True)
+    except Exception as exc:  # noqa: BLE001 - only the 404 case is swallowed
+        if not is_missing_namespace_error(exc):
+            raise
+        logger.debug("Namespace does not exist yet; nothing to clear.")

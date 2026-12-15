@@ -12,7 +12,11 @@ from ..config import Settings, get_settings
 from ..embeddings import EmbeddingConfigError, get_embeddings
 from ..ingest.pipeline import IngestResult, ingest_pdf
 from ..rag.chain import answer_question
-from ..vectorstore import VectorStoreError, get_vector_store
+from ..vectorstore import (
+    VectorStoreError,
+    clear_namespace,
+    get_vector_store,
+)
 
 
 @st.cache_resource(show_spinner=False)
@@ -135,7 +139,7 @@ def _sidebar(
         confirmed = st.checkbox("I understand this deletes every indexed chunk")
         if st.button("Reset knowledge base", disabled=not confirmed):
             with st.spinner("Deleting vectors..."):
-                store.delete(delete_all=True)
+                clear_namespace(store)
             st.session_state.ingested = []
             st.session_state.messages = []
             st.success("Knowledge base cleared.")

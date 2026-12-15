@@ -10,7 +10,7 @@ from langchain_pinecone import PineconeVectorStore
 
 from ..config import Settings, get_settings
 from ..embeddings import get_embeddings
-from ..vectorstore import get_vector_store
+from ..vectorstore import delete_document_chunks, get_vector_store
 from .loader import load_pdf
 from .splitter import split_documents
 
@@ -50,7 +50,7 @@ def ingest_pdf(
     metadata = chunks[0].metadata
     doc_id = str(metadata["doc_id"])
 
-    store.delete(filter={"doc_id": doc_id})
+    delete_document_chunks(store, doc_id)
 
     ids = [f"{doc_id}-{index:05d}" for index in range(len(chunks))]
     for start in range(0, len(chunks), UPSERT_BATCH_SIZE):
